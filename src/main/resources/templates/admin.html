@@ -3853,13 +3853,8 @@ function stopTrafficCapture() {
 }
 
 function startTrafficCapture() {
-    // Cerrar cualquier conexión SSE existente
-    if (eventSource) {
-        eventSource.close();
-        eventSource = null;
-    }
-    
-    // Iniciar la captura en el servidor
+    // Iniciar la captura en el servidor sin cerrar el SSE actual:
+    // cerrar y recrear la conexión provoca escrituras sobre un socket muerto.
     fetch('/api/network/start', { method: 'POST' })
         .then(response => {
             if (!response.ok) {

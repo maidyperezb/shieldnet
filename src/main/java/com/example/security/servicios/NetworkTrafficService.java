@@ -24,6 +24,7 @@ import org.pcap4j.packet.TcpPacket;
 import org.pcap4j.packet.UdpPacket;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -600,39 +601,77 @@ public class NetworkTrafficService {
         emitter.onTimeout(   () -> emitters.remove(emitter));
         emitter.onError(  e  -> emitters.remove(emitter));
 
+        emitters.add(emitter);
+
         try {
             TrafficData initialData = getCurrentTrafficData();
             String json = objectMapper.writeValueAsString(initialData);
             emitter.send(json);
-            emitters.add(emitter);
         } catch (Exception e) {
-            emitter.completeWithError(e);
-            logger.error("Error al enviar datos iniciales al cliente SSE", e);
+            removeEmitter(emitter, e);
+            logger.warn("No se pudo inicializar la conexión SSE de tráfico: {}", e.getMessage());
         }
 
         return emitter;
     }
 
     private void broadcastTrafficData() {
+        if (emitters.isEmpty()) {
+            return;
+        }
+
         try {
             TrafficData data = getCurrentTrafficData();
             String json = objectMapper.writeValueAsString(data);
-
-            List<SseEmitter> deadEmitters = new CopyOnWriteArrayList<>();
 
             for (SseEmitter emitter : emitters) {
                 try {
                     emitter.send(json);
                 } catch (Exception e) {
-                    deadEmitters.add(emitter);
-                    logger.warn("Error al enviar actualización SSE", e);
+                    removeEmitter(emitter, e);
                 }
             }
-
-            emitters.removeAll(deadEmitters);
         } catch (Exception e) {
             logger.error("Error al serializar datos de tráfico", e);
         }
+    }
+
+    /**
+     * Mantiene vivos los SSE y detecta clientes que se desconectaron mientras
+     * la captura estaba detenida. Sin este latido, un emisor muerto permanece
+     * en la lista hasta que la captura vuelva a transmitir, y en ese momento
+     * falla la escritura con "connection aborted" (WSAECONNABORTED en Windows).
+     */
+    @Scheduled(fixedDelay = 15000)
+    public void keepAliveEmitters() {
+        if (emitters.isEmpty()) {
+            return;
+        }
+
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().comment("heartbeat"));
+            } catch (Exception e) {
+                removeEmitter(emitter, e);
+            }
+        }
+    }
+
+    /**
+     * Quita al cliente de la lista y cierra su petición asíncrona. No se
+     * registra el stack completo porque una desconexión del navegador es un
+     * evento esperado, no un fallo del servidor.
+     */
+    private void removeEmitter(SseEmitter emitter, Exception cause) {
+        emitters.remove(emitter);
+
+        try {
+            emitter.complete();
+        } catch (Exception ignored) {
+            // La petición asíncrona ya estaba completada.
+        }
+
+        logger.debug("Emisor SSE de tráfico descartado: {}", cause.getMessage());
     }
 
     public TrafficData getCurrentTrafficData() {

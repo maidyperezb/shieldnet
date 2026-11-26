@@ -1715,7 +1715,13 @@ function buildPagination(currentPage, totalPages, totalItems, perPage, changeFn,
 
 function startUserTraffic() {
     fetch('/api/network/start', { method: 'POST' })
-        .then(() => initUserTrafficMonitor())
+        .then(() => {
+            // Solo reconectar si el SSE no está activo; recrearlo siempre
+            // deja conexiones muertas en el servidor.
+            if (!userEventSource) {
+                initUserTrafficMonitor();
+            }
+        })
         .catch(err => console.error('Error al iniciar:', err));
 }
 
