@@ -2,8 +2,10 @@
 
 ## Sistema de Gestión de Seguridad de Red con Integración de IA
 
-**Fecha:** 18 de mayo de 2026  
-**Institución Académica:** Fundacion Universitaria Tecnológica Comfenalco  
+**Fecha:** 18 de noviembre de 2026
+
+## **Institución Académica:** Fundacion Universitaria Tecnológica Comfenalco
+
 **Autores:**
 
 - Juan Sebastián Arteaga Rodríguez
@@ -22,9 +24,10 @@
 5. [Estructura del Proyecto Spring Boot](#estructura-del-proyecto-spring-boot)
 6. [Vistas e Interfaz de Usuario](#vistas-e-interfaz-de-usuario)
 7. [Integración con LLM (Groq API)](#integración-con-llm-groq-api)
-8. [Diagrama de Modelo de Datos](#diagrama-de-modelo-de-datos)
-9. [Repositorio GitHub](#repositorio-github)
-10. [Referencias y Anexos](#referencias-y-anexos)
+8. [Modelos Predictivos y de Optimización](#modelos-predictivos-y-de-optimización)
+9. [Diagrama de Modelo de Datos](#diagrama-de-modelo-de-datos)
+10. [Repositorio GitHub](#repositorio-github)
+11. [Referencias y Anexos](#referencias-y-anexos)
 
 <div class="page-break"></div>
 
@@ -37,6 +40,8 @@
 - Gestionar dispositivos autorizados y no autorizados
 - Dialogar con un asistente IA que analiza el contexto de eventos, métricas y dispositivos
 - Ejecutar escaneos de red y análisis de puertos
+- Optimizar la priorización de eventos críticos, medios y bajos mediante un modelo matemático
+- Predecir el estado futuro de la calidad de servicio (QoS) mediante aprendizaje automático
 
 La arquitectura sigue el patrón de **tres capas** (Controller → Service → Repository) con persistencia en **MySQL 8**, interfaz de usuario en **Thymeleaf + Bootstrap 5.3**, y seguridad mediante **Spring Security**.
 
@@ -75,13 +80,21 @@ La arquitectura sigue el patrón de **tres capas** (Controller → Service → R
 
 ### Integración IA
 
-| Componente      | Configuración                                              | Propósito                        |
-| --------------- | ---------------------------------------------------------- | -------------------------------- |
-| **Groq API**    | Base URL: `https://api.groq.com/openai`                    | Proveedor de LLM                 |
-| **Modelo IA**   | `openai/gpt-oss-20b` (o `openai/gpt-oss-120b`)             | Generación de respuestas         |
-| **Temperature** | 0.7                                                        | Grado de creatividad (0.0-1.0)   |
-| **Max Tokens**  | 8192                                                       | Límite de respuesta por consulta |
-| **Timeout**     | 30 segundos                                                | Tiempo máximo de espera          |
+| Componente      | Configuración                                  | Propósito                        |
+| --------------- | ---------------------------------------------- | -------------------------------- |
+| **Groq API**    | Base URL: `https://api.groq.com/openai`        | Proveedor de LLM                 |
+| **Modelo IA**   | `openai/gpt-oss-20b` (o `openai/gpt-oss-120b`) | Generación de respuestas         |
+| **Temperature** | 0.7                                            | Grado de creatividad (0.0-1.0)   |
+| **Max Tokens**  | 8192                                           | Límite de respuesta por consulta |
+| **Timeout**     | 30 segundos                                    | Tiempo máximo de espera          |
+
+### Modelos Predictivos
+
+| Componente                | Tecnología                                            | Propósito                                                   |
+| ------------------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
+| **Modelo matemático**     | Python, SciPy `linprog` y método HiGHS                | Optimización de recursos para priorizar eventos             |
+| **Modelo predictivo QoS** | Python, Flask, scikit-learn y Random Forest calibrado | Predicción del estado futuro de la calidad de red           |
+| **Integración Spring**    | Procesamiento de proceso y `RestTemplate`             | Comunicación con el modelo matemático y el microservicio ML |
 
 ### Herramientas de Red y Telefonía
 
@@ -1048,6 +1061,170 @@ Long responseTimeMs;
 
 <div class="page-break"></div>
 
+## Modelos Predictivos y de Optimización
+
+ShieldNet incorpora dos enfoques complementarios: un modelo matemático de optimización para asignar prioridad a los eventos y un modelo predictivo de aprendizaje automático para anticipar el estado futuro de la Calidad de Servicio.
+
+### Modelo Matemático de Optimización
+
+**Archivo:** `Modelo Matematico/shieldnet_optimizacion.py`
+
+El componente implementa un problema de programación lineal mediante el algoritmo Simplex disponible en SciPy. Su objetivo es maximizar el valor de atención asignado a los eventos registrados por el sistema, respetando dos restricciones de capacidad y los límites reales encontrados en la base de datos.
+
+**Variables de decisión:**
+
+- `x1`: eventos críticos
+- `x2`: eventos medios
+- `x3`: eventos bajos
+
+**Función objetivo:**
+
+```textplain
+Max Z = 5x1 + 3x2 + x3
+```
+
+Los coeficientes representan un nivel de prioridad relativo: un evento crítico aporta cinco unidades, uno medio aporta tres y uno bajo aporta una unidad al valor objetivo.
+
+**Restricciones:**
+
+```textplain
+x1 + x2 + x3 <= 100
+2x1 + x2 + 0.5x3 <= 120
+x1, x2, x3 >= 0
+```
+
+Las variables están acotadas por sus cantidades reales obtenidas de MySQL, por lo que el solucionador no puede recomendar atender más eventos que los disponibles.
+
+**Clasificación de los datos de entrada:**
+
+| Variable | Fuente de datos                | Regla aplicada                                                     |
+| -------- | ------------------------------ | ------------------------------------------------------------------ |
+| `x1`     | `dispositivos` y `qos_metrics` | Dispositivos en estado `DESCONOCIDO` más métricas QoS malas        |
+| `x2`     | `qos_metrics` y `eventos`      | Métricas QoS que no son malas más eventos de escaneo, puerto o MAC |
+| `x3`     | `eventos`                      | Eventos cuya descripción contiene `ping` o `usuario`               |
+
+**Resolución:**
+
+1. Spring lee las variables de conexión MySQL y crea un proceso hijo con el intérprete Python.
+2. El script consulta dispositivos, eventos y métricas QoS.
+3. SciPy convierte el problema de maximización en una minimización y resuelve mediante `method='highs'`.
+4. Las soluciones se redondean y se calculan los consumos efectivos de ambas restricciones.
+5. El script devuelve exclusivamente un objeto JSON al `stdout`.
+6. `OptimizacionController` valida el JSON y lo entrega a través de `GET /api/optimizacion`.
+
+El resultado incluye `x1`, `x2`, `x3`, el valor óptimo `z`, el consumo de ambas restricciones, el detalle de los datos reales y una interpretación textual. También clasifica la carga del sistema como `Capacidad Normal`, `Capacidad Media` o `Capacidad Alta`, con base en el total real de eventos.
+
+**Formato de respuesta simplificado:**
+
+```json
+{
+  "success": true,
+  "x1": 10,
+  "x2": 20,
+  "x3": 15,
+  "z": 125,
+  "r1": 45,
+  "r2": 47.5,
+  "estado": "Capacidad Normal"
+}
+```
+
+Las credenciales no se incorporan al código: el controlador las transmite al proceso Python mediante variables de entorno heredadas de Spring.
+
+### Modelo Predictivo LM de Calidad de Servicio
+
+En el proyecto, el término LM corresponde al modelo predictivo de aprendizaje automático utilizado para anticipar la condición futura de un host. No reemplaza al modelo actual de calidad QoS: lo complementa con una predicción basada en mediciones consecutivas y en la tendencia observada.
+
+El componente utiliza un microservicio Flask expuesto en `http://localhost:5050`. El modelo entrenado se exporta como `qos_model.pkl`, y su metadata se conserva en `qos_model_thresholds.json`.
+
+**Tipo de modelo:**
+
+- Algoritmo: `RandomForestClassifier`
+- Versión: 2.0
+- Objetivo: `estado_futuro_del_host`
+- Calibración de probabilidades: `CalibratedClassifierCV` con método sigmoid (Platt)
+- Número de árboles base: 100
+- Profundidad máxima: 8
+- Balanceo de clases: activado
+- Exactitud registrada en el conjunto de prueba: 88.69%
+- Conjunto utilizado para el entrenamiento: 1102 registros
+
+**Variables predictoras:**
+
+| Variable         | Descripción                                        |
+| ---------------- | -------------------------------------------------- |
+| `mos_actual`     | MOS de la medición actual                          |
+| `mos_anterior`   | MOS de la medición anterior del mismo host         |
+| `delta_mos`      | Diferencia entre MOS actual y anterior             |
+| `jitter_actual`  | Jitter de la medición actual                       |
+| `delta_jitter`   | Cambio de jitter respecto a la medición anterior   |
+| `latency_actual` | Latencia actual                                    |
+| `delta_latency`  | Cambio de latencia respecto a la medición anterior |
+| `packet_loss`    | Porcentaje de paquetes perdidos                    |
+
+**Clases de salida:**
+
+| Clase        | Interpretación                                                       |
+| ------------ | -------------------------------------------------------------------- |
+| `ESTABLE`    | La conexión puede mantenerse en buen estado en la siguiente medición |
+| `EN RIESGO`  | La calidad está disminuyendo y puede deteriorarse pronto             |
+| `DEGRADANDO` | Existe una tendencia clara de deterioro                              |
+| `CRITICO`    | Se recomienda intervención inmediata debido a degradación severa     |
+
+Las clases se apoyan también en umbrales de MOS futuro: ESTABLE desde 4.0, EN RIESGO entre 3.6 y 4.0, DEGRADANDO entre 3.0 y 3.6 y CRITICO por debajo de 3.0.
+
+**Entrenamiento:**
+
+El proceso `train_and_export.py` combina datos históricos QoS reales con escenarios sintéticos y muestras de frontera entre clases. El conjunto se divide en 80% para entrenamiento y 20% para prueba, utilizando una partición estratificada. Tras el entrenamiento, el modelo y su metadata pueden regenerarse mediante:
+
+```bash
+cd shieldnet-ml
+python train_and_export.py
+```
+
+**API predictiva:**
+
+| Método | Ruta             | Uso                                                     |
+| ------ | ---------------- | ------------------------------------------------------- |
+| `GET`  | `/health`        | Verifica el estado del microservicio y carga del modelo |
+| `POST` | `/predict`       | Predice el estado futuro de una medición                |
+| `POST` | `/predict/batch` | Predice el estado futuro de múltiples mediciones        |
+
+Ejemplo de entrada individual:
+
+```json
+{
+  "mos_actual": 4.16,
+  "mos_anterior": 4.20,
+  "jitter_actual": 15.53,
+  "jitter_anterior": 12.0,
+  "latency_actual": 62.55,
+  "latency_anterior": 58.0,
+  "packet_loss": 0.0
+}
+```
+
+Ejemplo de respuesta:
+
+```json
+{
+  "predicted_status": "EN RIESGO",
+  "confidence": 0.82,
+  "trend": "bajando"
+}
+```
+
+**Integración con Spring:**
+
+`QoSService` toma la medición actual y consulta el último registro del mismo `targetIp` para construir los valores anteriores. `QosPredictionService` envía esos datos a `POST /predict` mediante `RestTemplate`. Si la respuesta es válida, Spring guarda en `qos_metrics`:
+
+- `predicted_status`: clase futura predicha
+- `predicted_confidence`: probabilidad de la clase seleccionada
+
+La URL se configura mediante `ml.service.url`, cuyo valor predeterminado es `http://localhost:5050`. El microservicio es opcional para el registro QoS: si no está disponible, el sistema conserva la medición actual y registra una advertencia sin impedir la operación.
+
+<div class="page-break"></div>
+
 ## Diagrama de Modelo de Datos
 
 ### Diagrama Entidad-Relación (E-R)
@@ -1149,6 +1326,9 @@ Long responseTimeMs;
 │ protocol_type (VARCHAR) - ICMP, TCP, UDP, VOIP         │
 │ quality_status (VARCHAR) - EXCELLENT, GOOD, FAIR,      │
 │                            POOR, BAD                     │
+│ predicted_status (VARCHAR) - ESTABLE, EN_RIESGO,       │
+│                            DEGRADANDO, CRITICO          │
+│ predicted_confidence (DOUBLE) - 0.0 a 1.0               │
 │ during_active_call (TINYINT BOOLEAN)                   │
 │                                                          │
 │ Índices: target_ip, timestamp                           │
@@ -1192,56 +1372,63 @@ Long responseTimeMs;
 
 ### Anexo A: Matriz de Trazabilidad (Requisito → Evidencia)
 
-| #   | Requisito del Enunciado                           | Evidencia (Archivo/Clase/Sección)                                                                                                                  | Verificación                               |
-| --- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| 1   | **Stack/Ambiente Tecnológico**                    | Sección 2, pom.xml, application.properties                                                                                                         | ✓                                          |
-| 1.1 | Backend (Spring Boot 3.4.4, Java 17)              | [pom.xml](../pom.xml) líneas 1-30                                                                                                                  | ✓                                          |
-| 1.2 | BD (MySQL 8, JPA, Hibernate)                      | [pom.xml](../pom.xml) spring-boot-starter-data-jpa, mysql-connector-j                                                                              | ✓                                          |
-| 1.3 | Seguridad (Spring Security 6.x)                   | [pom.xml](../pom.xml), [SecurityConfig.java](src/main/java/com/example/security/config/SecurityConfig.java)                                        | ✓                                          |
-| 1.4 | Frontend (Thymeleaf 3.1+, Bootstrap 5.3)          | home.html, admin.html, user.html                                                                                                                   | ✓                                          |
-| 1.5 | IA/LLM (Spring AI 1.0.0-M2, Groq API)             | [pom.xml](../pom.xml) spring-ai-core, spring-ai-openai-spring-boot-starter                                                                         | ✓                                          |
-| 1.6 | Herramientas (pcap4j, asterisk-java)              | [pom.xml](../pom.xml) pcap4j 1.8.2, asterisk-java 3.39.0                                                                                           | ✓                                          |
-| 1.7 | Variables de entorno                              | [application.properties](src/main/resources/application.properties), [application-chat.properties](src/main/resources/application-chat.properties) | ✓                                          |
-|     |                                                   |                                                                                                                                                    |                                            |
-| 2   | **Arquitectura por Capas**                        | Sección 3 (Arquitectura por Capas)                                                                                                                 | ✓                                          |
-| 2.1 | Diagrama de 3 capas (Presentation, Logic, Data)   | Sección 3, diagrama ASCII                                                                                                                          | ✓                                          |
-| 2.2 | Flujo de extremo a extremo                        | Sección 3, "Flujo de Extremo a Extremo"                                                                                                            | ✓                                          |
-| 2.3 | Spring Security Filter Chain                      | [SecurityConfig.java](src/main/java/com/example/security/config/SecurityConfig.java)                                                               | ✓                                          |
-|     |                                                   |                                                                                                                                                    |                                            |
-| 3   | **Explicación de Cada Capa**                      | Sección 4 (Explicación de Cada Capa)                                                                                                               | ✓                                          |
-| 3.1 | Capa Presentación (Responsabilidad + tecnologías) | Sección 4.1 + templates/ + static/                                                                                                                 | ✓                                          |
-| 3.2 | Capa Lógica (11 Controllers)                      | Sección 4.2 + [ChatController](src/main/java/com/example/security/controller/ChatController.java)                                                  | ✓                                          |
-| 3.3 | Capa Negocio (15 Services)                        | Sección 4.3 + [ChatService](src/main/java/com/example/security/servicios/ChatService.java)                                                         | ✓                                          |
-| 3.4 | Capa Datos (6 Repositories)                       | Sección 4.4 + [ConversacionRepository](src/main/java/com/example/security/repositorio/ConversacionRepository.java)                                 | ✓                                          |
-| 3.5 | Capa Persistencia (Entidades + BD)                | Sección 4.5 + [Conversacion.java](src/main/java/com/example/security/modelo/Conversacion.java)                                                     | ✓                                          |
-|     |                                                   |                                                                                                                                                    |                                            |
-| 4   | **Estructura del Proyecto Spring Boot**           | Sección 5 (Estructura del Proyecto)                                                                                                                | ✓                                          |
-| 4.1 | Árbol de directorios completo                     | Sección 5, estructura de carpetas                                                                                                                  | ✓                                          |
-| 4.2 | Paquetes Java y responsabilidades                 | Sección 5, "Paquetes Java - Responsabilidades"                                                                                                     | ✓                                          |
-| 4.3 | Clases representativas por capa                   | Sección 5 + código fuente                                                                                                                          | ✓                                          |
-|     |                                                   |                                                                                                                                                    |                                            |
-| 5   | **Vistas e Interfaz de Usuario**                  | Sección 6 (Vistas e Interfaz de Usuario)                                                                                                           | ✓                                          |
-| 5.1 | Páginas principales (home, login, admin, user)    | Sección 6.1 + [home.html](src/main/resources/templates/home.html), [admin.html](src/main/resources/templates/admin.html)                           | ✓                                          |
-| 5.2 | Chat widget flotante                              | Sección 6.2 + [chat-widget.html](src/main/resources/templates/fragments/chat-widget.html)                                                          | ✓                                          |
-| 5.3 | JavaScript client (SSE, fetch, rendering)         | Sección 6.3 + [chat.js](src/main/resources/static/js/chat.js)                                                                                      | ✓                                          |
-|     |                                                   |                                                                                                                                                    |                                            |
-| 6   | **Integración con LLM (Groq API)**                | Sección 7 (Integración con LLM)                                                                                                                    | ✓                                          |
-| 6.1 | Configuración Spring AI + Groq                    | Sección 7.1 + [application-chat.properties](src/main/resources/application-chat.properties)                                                        | ✓                                          |
-| 6.2 | Endpoints REST del chat                           | Sección 7.2 + [ChatController](src/main/java/com/example/security/controller/ChatController.java)                                                  | ✓                                          |
-| 6.3 | ChatService (orquestación)                        | Sección 7.3 + [ChatService.java](src/main/java/com/example/security/servicios/ChatService.java)                                                    | ✓                                          |
-| 6.4 | ContextBuilder (construcción de contexto)         | Sección 7.4 + [ContextBuilder.java](src/main/java/com/example/security/servicios/ContextBuilder.java)                                              | ✓                                          |
-| 6.5 | ChatAIService (integración + tools)               | Sección 7.5 + [ChatAIService.java](src/main/java/com/example/security/servicios/ChatAIService.java)                                                | ✓                                          |
-| 6.6 | System prompt y comportamiento del chatbot        | Sección 7.6 + [system-prompt.txt](src/main/resources/prompts/system-prompt.txt)                                                                    | ✓                                          |
-| 6.7 | Persistencia de conversaciones                    | Sección 7.7 + [Conversacion.java](src/main/java/com/example/security/modelo/Conversacion.java)                                                     | ✓                                          |
-|     |                                                   |                                                                                                                                                    |                                            |
-| 7   | **Diagrama de Modelo de Datos**                   | Sección 8 (Diagrama de Modelo de Datos)                                                                                                            | ✓                                          |
-| 7.1 | Diagrama E-R con todas las tablas                 | Sección 8.1 (diagrama ASCII)                                                                                                                       | ✓                                          |
-| 7.2 | Descripción de cada tabla                         | Sección 8.2 + entidades JPA                                                                                                                        | ✓                                          |
-| 7.3 | Relaciones 1:N y constraints                      | Sección 8.3                                                                                                                                        | ✓                                          |
-| 7.4 | Integridad de datos e índices                     | Sección 8.4                                                                                                                                        | ✓                                          |
-| 7.5 | Nota sobre discrepancia de schema                 | Sección 8.5 + documentación de hallazgo                                                                                                            | ✓                                          |
-|     |                                                   |                                                                                                                                                    |                                            |
-| 8   | **Link Repositorio GitHub**                       | Sección 9 + [github-link.txt](../docs/github-link.txt)                                                                                             | ✓ <https://github.com/maidyperezb/shieldnet> |
+| #   | Requisito del Enunciado                           | Evidencia (Archivo/Clase/Sección)                                                                                                                  | Verificación                                 |
+| --- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 1   | **Stack/Ambiente Tecnológico**                    | Sección 2, pom.xml, application.properties                                                                                                         | ✓                                            |
+| 1.1 | Backend (Spring Boot 3.4.4, Java 17)              | [pom.xml](../pom.xml) líneas 1-30                                                                                                                  | ✓                                            |
+| 1.2 | BD (MySQL 8, JPA, Hibernate)                      | [pom.xml](../pom.xml) spring-boot-starter-data-jpa, mysql-connector-j                                                                              | ✓                                            |
+| 1.3 | Seguridad (Spring Security 6.x)                   | [pom.xml](../pom.xml), [SecurityConfig.java](src/main/java/com/example/security/config/SecurityConfig.java)                                        | ✓                                            |
+| 1.4 | Frontend (Thymeleaf 3.1+, Bootstrap 5.3)          | home.html, admin.html, user.html                                                                                                                   | ✓                                            |
+| 1.5 | IA/LLM (Spring AI 1.0.0-M2, Groq API)             | [pom.xml](../pom.xml) spring-ai-core, spring-ai-openai-spring-boot-starter                                                                         | ✓                                            |
+| 1.6 | Herramientas (pcap4j, asterisk-java)              | [pom.xml](../pom.xml) pcap4j 1.8.2, asterisk-java 3.39.0                                                                                           | ✓                                            |
+| 1.7 | Variables de entorno                              | [application.properties](src/main/resources/application.properties), [application-chat.properties](src/main/resources/application-chat.properties) | ✓                                            |
+|     |                                                   |                                                                                                                                                    |                                              |
+| 2   | **Arquitectura por Capas**                        | Sección 3 (Arquitectura por Capas)                                                                                                                 | ✓                                            |
+| 2.1 | Diagrama de 3 capas (Presentation, Logic, Data)   | Sección 3, diagrama ASCII                                                                                                                          | ✓                                            |
+| 2.2 | Flujo de extremo a extremo                        | Sección 3, "Flujo de Extremo a Extremo"                                                                                                            | ✓                                            |
+| 2.3 | Spring Security Filter Chain                      | [SecurityConfig.java](src/main/java/com/example/security/config/SecurityConfig.java)                                                               | ✓                                            |
+|     |                                                   |                                                                                                                                                    |                                              |
+| 3   | **Explicación de Cada Capa**                      | Sección 4 (Explicación de Cada Capa)                                                                                                               | ✓                                            |
+| 3.1 | Capa Presentación (Responsabilidad + tecnologías) | Sección 4.1 + templates/ + static/                                                                                                                 | ✓                                            |
+| 3.2 | Capa Lógica (11 Controllers)                      | Sección 4.2 + [ChatController](src/main/java/com/example/security/controller/ChatController.java)                                                  | ✓                                            |
+| 3.3 | Capa Negocio (15 Services)                        | Sección 4.3 + [ChatService](src/main/java/com/example/security/servicios/ChatService.java)                                                         | ✓                                            |
+| 3.4 | Capa Datos (6 Repositories)                       | Sección 4.4 + [ConversacionRepository](src/main/java/com/example/security/repositorio/ConversacionRepository.java)                                 | ✓                                            |
+| 3.5 | Capa Persistencia (Entidades + BD)                | Sección 4.5 + [Conversacion.java](src/main/java/com/example/security/modelo/Conversacion.java)                                                     | ✓                                            |
+|     |                                                   |                                                                                                                                                    |                                              |
+| 4   | **Estructura del Proyecto Spring Boot**           | Sección 5 (Estructura del Proyecto)                                                                                                                | ✓                                            |
+| 4.1 | Árbol de directorios completo                     | Sección 5, estructura de carpetas                                                                                                                  | ✓                                            |
+| 4.2 | Paquetes Java y responsabilidades                 | Sección 5, "Paquetes Java - Responsabilidades"                                                                                                     | ✓                                            |
+| 4.3 | Clases representativas por capa                   | Sección 5 + código fuente                                                                                                                          | ✓                                            |
+|     |                                                   |                                                                                                                                                    |                                              |
+| 5   | **Vistas e Interfaz de Usuario**                  | Sección 6 (Vistas e Interfaz de Usuario)                                                                                                           | ✓                                            |
+| 5.1 | Páginas principales (home, login, admin, user)    | Sección 6.1 + [home.html](src/main/resources/templates/home.html), [admin.html](src/main/resources/templates/admin.html)                           | ✓                                            |
+| 5.2 | Chat widget flotante                              | Sección 6.2 + [chat-widget.html](src/main/resources/templates/fragments/chat-widget.html)                                                          | ✓                                            |
+| 5.3 | JavaScript client (SSE, fetch, rendering)         | Sección 6.3 + [chat.js](src/main/resources/static/js/chat.js)                                                                                      | ✓                                            |
+|     |                                                   |                                                                                                                                                    |                                              |
+| 6   | **Integración con LLM (Groq API)**                | Sección 7 (Integración con LLM)                                                                                                                    | ✓                                            |
+| 6.1 | Configuración Spring AI + Groq                    | Sección 7.1 + [application-chat.properties](src/main/resources/application-chat.properties)                                                        | ✓                                            |
+| 6.2 | Endpoints REST del chat                           | Sección 7.2 + [ChatController](src/main/java/com/example/security/controller/ChatController.java)                                                  | ✓                                            |
+| 6.3 | ChatService (orquestación)                        | Sección 7.3 + [ChatService.java](src/main/java/com/example/security/servicios/ChatService.java)                                                    | ✓                                            |
+| 6.4 | ContextBuilder (construcción de contexto)         | Sección 7.4 + [ContextBuilder.java](src/main/java/com/example/security/servicios/ContextBuilder.java)                                              | ✓                                            |
+| 6.5 | ChatAIService (integración + tools)               | Sección 7.5 + [ChatAIService.java](src/main/java/com/example/security/servicios/ChatAIService.java)                                                | ✓                                            |
+| 6.6 | System prompt y comportamiento del chatbot        | Sección 7.6 + [system-prompt.txt](src/main/resources/prompts/system-prompt.txt)                                                                    | ✓                                            |
+| 6.7 | Persistencia de conversaciones                    | Sección 7.7 + [Conversacion.java](src/main/java/com/example/security/modelo/Conversacion.java)                                                     | ✓                                            |
+|     |                                                   |                                                                                                                                                    |                                              |
+| 7   | **Modelos Predictivos y de Optimización**         | Sección 8 (Modelo Matemático y Modelo Predictivo LM)                                                                                               | ✓                                            |
+| 7.1 | Programación lineal Simplex con SciPy             | `shieldnet_optimizacion.py` + `OptimizacionController.java`                                                                                        | ✓                                            |
+| 7.2 | Variables, objetivo y restricciones del modelo    | Sección 8.1                                                                                                                                        | ✓                                            |
+| 7.3 | Microservicio predictivo Flask                    | `shieldnet-ml/predict_api.py`                                                                                                                      | ✓                                            |
+| 7.4 | Random Forest y calibración sigmoid               | `train_and_export.py` + `qos_model_thresholds.json`                                                                                                | ✓                                            |
+| 7.5 | Integración ML con Spring QoS                     | `QosPredictionService.java` + `QoSService.java`                                                                                                    | ✓                                            |
+|     |                                                   |                                                                                                                                                    |                                              |
+| 8   | **Diagrama de Modelo de Datos**                   | Sección 9 (Diagrama de Modelo de Datos)                                                                                                            | ✓                                            |
+| 8.1 | Diagrama E-R con todas las tablas                 | Sección 9.1 (diagrama ASCII)                                                                                                                       | ✓                                            |
+| 8.2 | Descripción de cada tabla                         | Sección 9.2 + entidades JPA                                                                                                                        | ✓                                            |
+| 8.3 | Relaciones 1:N y constraints                      | Sección 9.3                                                                                                                                        | ✓                                            |
+| 8.4 | Integridad de datos e índices                     | Sección 9.4                                                                                                                                        | ✓                                            |
+| 8.5 | Nota sobre discrepancia de schema                 | Sección 9.5 + documentación de hallazgo                                                                                                            | ✓                                            |
+|     |                                                   |                                                                                                                                                    |                                              |
+| 9   | **Link Repositorio GitHub**                       | Sección 10 + [github-link.txt](../docs/github-link.txt)                                                                                            | ✓ <https://github.com/maidyperezb/shieldnet> |
 
 ### Anexo B: Cobertura de Requisitos
 
@@ -1253,6 +1440,7 @@ Long responseTimeMs;
 - ✓ **Estructura del proyecto Spring Boot:** 100% - Árbol de directorios + paquetes + responsabilidades
 - ✓ **Vistas e interfaz:** 100% - Páginas HTML + chat widget + JavaScript client
 - ✓ **Integración con LLM:** 100% - Configuración + endpoints + servicios + context + system prompt + persistencia
+- ✓ **Modelos predictivos y optimización:** 100% - Modelo matemático Simplex, microservicio ML, entrenamiento y integración Spring documentados
 - ✓ **Diagrama de modelo de datos:** 100% - Diagrama E-R + descripción de tablas + relaciones + integridad
 - ✓ **Link repositorio GitHub:** 100% - URL oficial documentado
 
@@ -1294,4 +1482,6 @@ Los 5 tools (queryEventHistory, queryQoSMetrics, listAuthorizedDevices, executeN
 3. **Seguridad:** Autenticación, autorización y manejo seguro de datos
 4. **Persistencia:** Diseño de base de datos relacional normalizado con integridad referencial
 5. **UX/Frontend:** Interfaz responsiva con chat widget interactivo
-6. **Documentación:** Código autodocumentado con comentarios técnicos detallados
+6. **Optimización matemática:** Priorización cuantificable de eventos críticos, medios y bajos
+7. **Predicción QoS:** Estimación del estado futuro de la calidad de red mediante Random Forest calibrado
+8. **Documentación:** Código autodocumentado con comentarios técnicos detallados

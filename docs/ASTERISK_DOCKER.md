@@ -56,7 +56,8 @@ docker exec shieldnet-asterisk asterisk -rx "core show version"
 
 ## Configurar los softphones
 
-Puedes usar Zoiper, MicroSIP, Linphone o cualquier softphone SIP.
+Puedes usar Zoiper o MicroSIP (ver las guías de configuración siguientes),
+Linphone o cualquier softphone SIP.
 
 | Campo | Extensión 1001 | Extensión 1002 |
 |---|---|---|
@@ -65,6 +66,61 @@ Puedes usar Zoiper, MicroSIP, Linphone o cualquier softphone SIP.
 | Servidor / dominio | `127.0.0.1` o la IP LAN del equipo | igual |
 | Puerto SIP | `5060` | `5060` |
 | Transporte | UDP | UDP |
+
+### Zoiper 5
+
+Zoiper 5 es un softphone multiplataforma (Windows, macOS, Linux, Android e
+iOS). Descarga la versión **Free** desde la página oficial:
+
+<https://www.zoiper.com/en/voip-softphone/download/current>
+
+Instalación y configuración en Windows:
+
+1. Ejecuta `Zoiper5_Installer_v5.x.y.exe` y acepta el asistente.
+2. En el asistente inicial elige **configuración manual** (o ve a
+   **Settings → Accounts → Add account**).
+3. Selecciona **SIP** (sin TLS) e ingresa:
+   - **Account name**: `Ventas` o `Almacén`.
+   - **Domain / Server**: la IP del equipo con Docker
+     (`192.168.1.3` en la configuración de ejemplo) o `127.0.0.1` si Zoiper
+     corre en el mismo PC.
+   - **Username**: `1001` o `1002`.
+   - **Password**: `Ventas2026` o `Almacen2026`.
+   - **Authentication username**: el mismo usuario (`1001` / `1002`).
+   - **Port**: `5060`, transporte **UDP**.
+4. Guarda la cuenta y espera el estado **Registered / En línea**.
+5. Si Windows pregunta por el firewall, permite el acceso en redes privadas.
+
+### MicroSIP
+
+MicroSIP es un softphone libre y ligero para Windows. Descarga el instalador
+desde <https://www.microsip.org/downloads> y ejecútalo.
+
+Configuración de la cuenta:
+
+1. Abre MicroSIP y pulsa **Add account** (o **Cuenta → Añadir cuenta**).
+2. Completa el formulario:
+   - **Account name**: `Ventas` o `Almacén`.
+   - **SIP server**: IP del equipo con Docker (`192.168.1.3`) o
+     `127.0.0.1` si corre en el mismo PC.
+   - **Username**: `1001` o `1002`.
+   - **Domain**: la misma IP del servidor.
+   - **Login**: `1001` o `1002` (suele completarse solo).
+   - **Password**: `Ventas2026` o `Almacen2026`.
+3. Deja el puerto SIP por defecto (`5060`), sin TLS, y pulsa **Save**.
+4. El indicador debe pasar a **Online / En línea**.
+
+> **Antes de registrar un softphone real**, detén el contenedor de
+> demostración si vas a usar la misma extensión:
+>
+> ```powershell
+> docker compose stop softphone
+> ```
+>
+> La demo y el softphone real compiten por el mismo registro SIP; Asterisk
+> atiende al último que se registró. Si quieres mantener las dos extensiones
+> en línea sin softphones reales, vuelve a activar la demo con
+> `docker compose start softphone`.
 
 ### ¿Qué IP usar en el softphone?
 
@@ -120,7 +176,8 @@ Características y límites:
   puerto AMI antes de registrarse, para tolerar reinicios. Además se registra
   cada 60 segundos, así que se recupera solo si Asterisk se reinicia.
 - **No tiene audio real**: no puede originar ni atender llamadas; solo mantiene
-  el registro SIP. Para llamadas reales usa Zoiper, MicroSIP o Linphone.
+  el registro SIP. Para llamadas reales instala Zoiper o MicroSIP (ver las
+  guías de configuración de softphones).
 - Si vas a registrar un softphone real con la misma extensión, detén primero
   la demo (`docker compose stop softphone`): ambos compiten por el mismo
   registro y Asterisk usa el último que se registró.
